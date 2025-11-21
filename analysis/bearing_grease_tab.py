@@ -1,10 +1,10 @@
 """
 CÓDIGO CORREGIDO: Cálculo de K_Factor para Journal Bearings
-Version: Streamlit Fixed
+Version: Streamlit Fixed (Igualado a Tkinter & Reporte de Roberto)
 Date: 2025
 
-Este módulo contiene las funciones corregidas para calcular los factores K
-según la metodología Noria. Copia estas funciones a tu aplicación de Streamlit.
+Este módulo contiene las funciones para calcular los factores K.
+SE HA CORREGIDO PARA QUE "HIGH" SE CONSIDERE "SEVERE" EN EL FACTOR K_FC.
 """
 
 import pandas as pd
@@ -19,34 +19,18 @@ import re
 def get_k_ft(operating_temp_str: str) -> float:
     """
     K_Ft - Factor de Corrección por Temperatura
-    
-    Rangos:
-    - Menos de 150°F: 1.0
-    - 150°F a 175°F: 0.5
-    - 175°F a 200°F: 0.2
-    - Más de 200°F: 0.1
-    
-    Args:
-        operating_temp_str: String con temperatura(s) en °F
-                           Ej: "125°F (51.7°C) - 150°F (65.6°C)"
-    
-    Returns:
-        Factor entre 0.1 y 1.0
     """
     if pd.isna(operating_temp_str):
         return 1.0
     
-    # Extraer todas las temperaturas del string
     temp_matches = re.findall(r'(\d+\.?\d*)°?F', str(operating_temp_str))
     
     if not temp_matches:
         return 1.0
     
-    # Convertir a float y calcular promedio
     temps = [float(t) for t in temp_matches]
     avg_temp = sum(temps) / len(temps)
     
-    # Aplicar rangos
     if avg_temp < 150:
         return 1.0
     elif 150 <= avg_temp <= 175:
@@ -61,22 +45,9 @@ def get_k_fc(contaminant_index_text: str, contaminant_likelihood_text: str) -> f
     """
     K_Fc - Factor de Corrección por Contaminación
     
-    ⚠️ CRITICAL: Este factor es el que más problemas causa
-    
-    Matriz de decisión:
-    - Earthen/Organic + Severe/Extreme: 0.7
-    - Heavy/Metal + Severe/Extreme: 0.2
-    - Earthen/Organic + Medium/Low: 1.0
-    - Heavy/Metal + Medium/Low: 0.4  ← CASO COMÚN
-    
-    Args:
-        contaminant_index_text: Tipo de contaminante abrasivo
-                                Ej: "Heavy (Mining, Rock Quarry Environment)"
-        contaminant_likelihood_text: Nivel de exposición
-                                     Ej: "High", "Medium", "Low", "Severe", "Extreme"
-    
-    Returns:
-        Factor entre 0.2 and 1.0
+    CORRECCIÓN (Roberto/Tkinter):
+    Se agrega 'high' a la condición de severidad para que el Datareport
+    no le asigne una calificación inferior (Low/Medium).
     """
     # Identificar tipo de contaminante
     ci_type = None
@@ -91,50 +62,32 @@ def get_k_fc(contaminant_index_text: str, contaminant_likelihood_text: str) -> f
     elif 'metal' in ci_lower or 'foundry' in ci_lower:
         ci_type = 'metal'
     
-    # ⚠️ CRITICAL: Verificar nivel de severidad
-    # IMPORTANTE: "High" NO es lo mismo que "Severe"
+    # Verificar nivel de severidad
     cl_lower = str(contaminant_likelihood_text).lower()
     
-    # Solo considera Severe/Extreme como "severe"
-    # "High" NO debe considerarse "severe"
-    is_severe = ('severe' in cl_lower or 'extreme' in cl_lower)
+    # ⚠️ CRITICAL FIX: Agregamos 'high' para igualar a Tkinter y reporte
+    is_severe = ('severe' in cl_lower or 'extreme' in cl_lower or 'high' in cl_lower)
     
     # Aplicar matriz de decisión
     if is_severe:
-        # Condiciones severas
+        # Condiciones severas (Incluye High, Severe, Extreme)
         if ci_type in ['earthen', 'organic']:
             return 0.7
         elif ci_type in ['heavy', 'metal']:
-            return 0.2
+            return 0.2  # Esto es lo que da tu Tkinter con "High"
     else:
-        # Condiciones normales/medianas (incluye "High")
+        # Condiciones normales/bajas (Solo Low, Medium)
         if ci_type in ['earthen', 'organic']:
             return 1.0
         elif ci_type in ['heavy', 'metal']:
-            return 0.4  # ← ESTO ES LO CORRECTO PARA "HIGH"
+            return 0.4
     
-    # Default si no se identifica el tipo
     return 1.0
 
 
 def get_k_fh(humidity_text: str, water_contact_text: str) -> float:
     """
     K_Fh - Factor de Corrección por Humedad y Contacto con Agua
-    
-    Prioridad:
-    1. Condiciones severas de agua: 0.1
-    2. Condiciones moderadas de agua: 0.4
-    3. Humedad >= 75%: 0.7
-    4. Normal: 1.0
-    
-    Args:
-        humidity_text: Humedad relativa promedio
-                      Ej: "75% (75 Percent)"
-        water_contact_text: Condiciones de contacto con agua
-                           Ej: "Typical Humidity, but Occasional Rain"
-    
-    Returns:
-        Factor entre 0.1 and 1.0
     """
     wcc_lower = str(water_contact_text).lower()
     
@@ -151,37 +104,20 @@ def get_k_fh(humidity_text: str, water_contact_text: str) -> float:
     
     # Si no hay condiciones especiales de agua, verificar humedad
     try:
-        # Extraer valor numérico de humedad (primer número encontrado)
         humidity_matches = re.findall(r'(\d+\.?\d*)', str(humidity_text))
-        
         if humidity_matches:
             humidity_value = float(humidity_matches[0])
-            
-            # ⚠️ CRITICAL: Si humedad >= 75%, usar 0.7
             if humidity_value >= 75:
                 return 0.7
     except (ValueError, AttributeError):
         pass
     
-    # Humedad normal
     return 1.0
 
 
 def get_k_fv(vibration_text: str) -> float:
     """
     K_Fv - Factor de Corrección por Vibración
-    
-    Rangos:
-    - Mayor a 0.4 ips: 0.3
-    - 0.2 a 0.4 ips: 0.6
-    - Menor a 0.2 ips: 1.0
-    
-    Args:
-        vibration_text: Nivel de vibración
-                       Ej: "<0.2 ips", "0.2 to 0.4 ips", "> 0.4 ips"
-    
-    Returns:
-        Factor entre 0.3 and 1.0
     """
     vib_str = str(vibration_text).strip().lower()
     
@@ -196,18 +132,6 @@ def get_k_fv(vibration_text: str) -> float:
 def get_k_fp(position_text: str) -> float:
     """
     K_Fp - Factor de Corrección por Posición
-    
-    Posiciones:
-    - Vertical: 0.3
-    - 45 grados: 0.5
-    - Horizontal: 1.0
-    
-    Args:
-        position_text: Posición del bearing
-                      Ej: "Horizontal", "Vertical", "45°"
-    
-    Returns:
-        Factor entre 0.3 and 1.0
     """
     pos_lower = str(position_text).lower()
     
@@ -222,19 +146,6 @@ def get_k_fp(position_text: str) -> float:
 def get_k_fd(bearing_type_text: str) -> float:
     """
     K_Fd - Factor de Corrección por Diseño del Bearing
-    
-    Tipos:
-    - Ball: 10.0
-    - Cylindrical/Needle: 5.0
-    - Tapered/Spherical: 1.0
-    - Journal: 1.0
-    
-    Args:
-        bearing_type_text: Tipo de bearing
-                          Ej: "Journal Bearing", "Ball Bearing"
-    
-    Returns:
-        Factor entre 1.0 and 10.0
     """
     design_lower = str(bearing_type_text).lower()
     
@@ -247,7 +158,7 @@ def get_k_fd(bearing_type_text: str) -> float:
     elif 'journal' in design_lower or 'bushing' in design_lower:
         return 1.0
     else:
-        return 1.0  # Default para desconocidos
+        return 1.0
 
 
 # ============================================================================
@@ -257,33 +168,7 @@ def get_k_fd(bearing_type_text: str) -> float:
 def calculate_k_factor_complete(row_data: dict) -> dict:
     """
     Calcula TODOS los factores K para un journal bearing y el factor total.
-    
-    Esta función es la que debes usar en tu aplicación de Streamlit.
-    
-    Args:
-        row_data: Diccionario con los datos del bearing, debe contener:
-                 - '(D) Operating Temperature'
-                 - '(D) Contaminant Abrasive Index'
-                 - '(D) Contaminant Likelihood'
-                 - '(D) Average Relative Humidity'
-                 - '(D) Water Contact Conditions'
-                 - '(D) Vibration'
-                 - '(D) Position'
-                 - '(D) Bearing Type'
-    
-    Returns:
-        Diccionario con todos los factores individuales y el total:
-        {
-            'K_Ft': float,
-            'K_Fc': float,
-            'K_Fh': float,
-            'K_Fv': float,
-            'K_Fp': float,
-            'K_Fd': float,
-            'K_Total': float
-        }
     """
-    # Calcular cada factor individual
     k_ft = get_k_ft(row_data.get('(D) Operating Temperature'))
     k_fc = get_k_fc(
         row_data.get('(D) Contaminant Abrasive Index'),
@@ -297,7 +182,7 @@ def calculate_k_factor_complete(row_data: dict) -> dict:
     k_fp = get_k_fp(row_data.get('(D) Position'))
     k_fd = get_k_fd(row_data.get('(D) Bearing Type'))
     
-    # ⚠️ CRITICAL: MULTIPLICAR todos los factores (NO sumar, NO dividir)
+    # Multiplicar todos los factores
     k_total = k_ft * k_fc * k_fh * k_fv * k_fp * k_fd
     
     return {
@@ -323,45 +208,18 @@ def calculate_journal_bearing_frequency(
 ) -> dict:
     """
     Calcula la frecuencia de re-engrase para un journal bearing.
-    
-    Fórmula:
-    t_grease = (dc_clearance × area × Oh × 0.5) / K
-    
-    Donde:
-    - dc_clearance = 2 × film_thickness (0.001 inches)
-    - area = π × d_inner × w_width (in²)
-    - Oh = 168 × runtime_percentage (horas/semana)
-    - K = factor total de corrección
-    
-    Args:
-        shaft_diameter_mm: Diámetro del eje en milímetros
-        bearing_width_mm: Ancho del bearing en milímetros
-        runtime_percentage_text: Porcentaje de runtime
-                                Ej: "30 to 60%", "60 to 90%", ">90%"
-        k_total: Factor K total (producto de todos los K individuales)
-    
-    Returns:
-        Diccionario con:
-        - frequency_hours: Frecuencia en horas
-        - frequency_unit: "Hours"
-        - oh_hours_per_week: Horas de operación por semana
+    Fórmula: t_grease = (dc_clearance × area × Oh × 0.5) / K
     """
-    # Constantes
     FILM_THICKNESS_INCHES = 0.001
     MM_TO_INCHES = 1 / 25.4
     MAX_FREQUENCY_HOURS = 8760  # 1 año
     
-    # Conversión a pulgadas
     d_inner_inches = shaft_diameter_mm * MM_TO_INCHES
     w_width_inches = bearing_width_mm * MM_TO_INCHES
     
-    # Dynamic Clearance
     dc_clearance = 2 * FILM_THICKNESS_INCHES
-    
-    # Área del bearing
     area_sq_inches = np.pi * d_inner_inches * w_width_inches
     
-    # Runtime percentage
     runtime_map = {
         "<10%": 0.1,
         "10 to 30%": 0.3,
@@ -371,14 +229,19 @@ def calculate_journal_bearing_frequency(
     }
     
     runtime_percentage = runtime_map.get(str(runtime_percentage_text).strip(), 0.9)
-    
-    # Horas de operación por semana
     oh_hours_per_week = 168 * runtime_percentage
     
-    # ⚠️ CRITICAL: Fórmula correcta
+    # Evitar división por cero
+    if k_total == 0:
+        return {
+            'frequency_hours': 0,
+            'frequency_unit': 'Error (K=0)',
+            'oh_hours_per_week': oh_hours_per_week
+        }
+
+    # Fórmula correcta (Dividido por K)
     frequency_hours = (dc_clearance * area_sq_inches * oh_hours_per_week * 0.5) / k_total
     
-    # Aplicar límite máximo de 1 año
     if frequency_hours > MAX_FREQUENCY_HOURS:
         frequency_hours = MAX_FREQUENCY_HOURS
     
@@ -395,24 +258,10 @@ def calculate_journal_bearing_frequency(
 
 def process_journal_bearing_complete(row_data: dict) -> dict:
     """
-    Función completa que procesa un journal bearing desde datos crudos hasta resultados finales.
-    
-    Esta es la función que debes llamar desde tu aplicación de Streamlit.
-    
-    Args:
-        row_data: Diccionario con todos los datos del bearing
-    
-    Returns:
-        Diccionario completo con:
-        - Todos los factores K individuales
-        - K_Total
-        - Frecuencia en horas
-        - Horas de operación
+    Función completa que procesa un journal bearing.
     """
-    # Calcular factores K
     k_factors = calculate_k_factor_complete(row_data)
     
-    # Calcular frecuencia
     frequency_result = calculate_journal_bearing_frequency(
         shaft_diameter_mm=float(row_data.get('(D) Shaft Diameter', 0)),
         bearing_width_mm=float(row_data.get('(D) Bearing Width', 0)),
@@ -420,71 +269,7 @@ def process_journal_bearing_complete(row_data: dict) -> dict:
         k_total=k_factors['K_Total']
     )
     
-    # Combinar resultados
     return {
         **k_factors,
         **frequency_result
     }
-
-
-# ============================================================================
-# EJEMPLO DE USO EN STREAMLIT
-# ============================================================================
-
-if __name__ == "__main__":
-    # TEST CASE: Bomba de barro 01 - Cigüeñal
-    test_data = {
-        '(D) Operating Temperature': '125°F (51.7°C) - 150°F (65.6°C)',
-        '(D) Contaminant Abrasive Index': 'Heavy (Mining, Rock Quarry Environment)',
-        '(D) Contaminant Likelihood': 'High',  # ← NO es "Severe"
-        '(D) Average Relative Humidity': '75% (75 Percent)',
-        '(D) Water Contact Conditions': 'Typical Humidity, but Occasional Rain',
-        '(D) Vibration': '<0.2 ips',
-        '(D) Position': 'Horizontal',
-        '(D) Bearing Type': 'Journal Bearing',
-        '(D) Shaft Diameter': 200,  # mm
-        '(D) Bearing Width': 250,  # mm
-        '(D) Runtime Percentage': '30 to 60%'
-    }
-    
-    print("="*80)
-    print("TEST: Cálculo de K_Factor y Frecuencia")
-    print("="*80)
-    
-    # Procesar bearing
-    result = process_journal_bearing_complete(test_data)
-    
-    print("\nFactores K Individuales:")
-    print(f"  K_Ft (Temperatura):   {result['K_Ft']:.2f}")
-    print(f"  K_Fc (Contaminación): {result['K_Fc']:.2f}")
-    print(f"  K_Fh (Humedad):       {result['K_Fh']:.2f}")
-    print(f"  K_Fv (Vibración):     {result['K_Fv']:.2f}")
-    print(f"  K_Fp (Posición):      {result['K_Fp']:.2f}")
-    print(f"  K_Fd (Diseño):        {result['K_Fd']:.2f}")
-    
-    print(f"\nK_Factor Total: {result['K_Total']:.2f}")
-    print(f"Frecuencia: {result['frequency_hours']:.2f} {result['frequency_unit']}")
-    print(f"Horas operación/semana: {result['oh_hours_per_week']:.2f}")
-    
-    # Verificar valores esperados
-    print("\n" + "="*80)
-    print("VERIFICACIÓN:")
-    print("="*80)
-    
-    expected = {
-        'K_Total': 0.28,
-        'frequency_hours': 131.48
-    }
-    
-    tolerance = 0.5  # Tolerancia de 0.5 horas
-    
-    k_ok = abs(result['K_Total'] - expected['K_Total']) < 0.01
-    freq_ok = abs(result['frequency_hours'] - expected['frequency_hours']) < tolerance
-    
-    print(f"K_Factor Total: {result['K_Total']:.2f} (Esperado: 0.28) {'✅' if k_ok else '❌'}")
-    print(f"Frecuencia: {result['frequency_hours']:.2f}h (Esperado: 131.48h) {'✅' if freq_ok else '❌'}")
-    
-    if k_ok and freq_ok:
-        print("\n✅ TODOS LOS TESTS PASARON")
-    else:
-        print("\n❌ HAY DIFERENCIAS - REVISAR CÓDIGO")
